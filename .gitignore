@@ -1,0 +1,7 @@
+.venv
+.env
+exrtacted_images/
+kromadb/
+text/
+txtbk/
+__pycache__/
