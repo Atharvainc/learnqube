@@ -1,7 +1,7 @@
 .venv
 .env
-exrtacted_images/
 kromadb/
 text/
 txtbk/
 __pycache__/
+extracted_images/
