@@ -1,7 +1,6 @@
 .venv
 .env
-kromadb/
-text/
+chroma_db/
 txtbk/
 __pycache__/
 extracted_images/
