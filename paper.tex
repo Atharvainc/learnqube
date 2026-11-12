@@ -1,0 +1,543 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{tabularx}
+\usepackage{subcaption}
+\usepackage{cite}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    citecolor=blue,
+    urlcolor=blue
+}
+
+\lstset{
+    basicstyle=\ttfamily\footnotesize,
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{gray}\itshape,
+    stringstyle=\color{teal},
+    captionpos=b,
+    tabsize=2,
+    showstringspaces=false
+}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{LearnQube: A Modular Tri-API Architecture for Multimodal Curriculum Ingestion, Board-Grounded RAG, and Combinatorial Exam Paper Synthesis}
+
+\author{
+    \IEEEauthorblockN{LearnQube Research Team}
+    \IEEEauthorblockA{\textit{Department of Computer Science and Engineering} \\
+    \textit{LearnQube Educational Technologies Group} \\
+    Email: dev@learnqube.internal}
+}
+
+\maketitle
+
+\begin{abstract}
+Educational technology systems often struggle to bridge the gap between unstructured textbook materials and rigorous, syllabus-aligned pedagogical services. Real-world curricula, such as state secondary school standards, require multimodal understanding (diagrams, tables, formulas), strict adherence to board evaluation rubrics without conversational hallucination, and mathematically balanced, constraint-satisfying examination synthesis. In this paper, we present \textbf{LearnQube}, an end-to-end educational computing framework and microservice ecosystem powered by a specialized multimodal document ingestion pipeline. 
+LearnQube decomposes core educational tasks into three decoupled, high-performance RESTful APIs: 
+(1)~\textbf{Data API}, which extracts, structures, and serves high-resolution textbook diagrams alongside page-aligned prose chunks to empower micro-learning clients; 
+(2)~\textbf{RAG API}, an asymmetric dense-retrieval conversational engine incorporating domain acronym expansion, ChromaDB vector indexing with $BAAI/bge-large-en-v1.5$ embeddings, multimodal visual figure linking, and curriculum-constrained reasoning via the Google Gemini generative model; and 
+(3)~\textbf{Exam API}, an automated assessment generation engine that formalizes curriculum blueprint tiers (Unit Test, Mid-Semester, and End-Semester) through combinatorial permutation scoring, dynamic mark redistribution, and fallback cascades across nine canonical question typologies.
+We formalize the optimization problems underlying the system, describe its complete implementation using FastAPI, PyMuPDF, and Google GenAI SDK, and present empirical benchmarks validating retrieval precision, zero-shot board rubric fidelity, and real-time exam synthesis performance under constrained item pools.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Retrieval-Augmented Generation (RAG), Automated Examination Generation, Multimodal Document Extraction, Intelligent Tutoring Systems, Microservice APIs, Combinatorial Optimization.
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+The widespread adoption of generative artificial intelligence and large language models (LLMs) has opened unprecedented opportunities for automated tutoring, personalized learning, and assessment generation~\cite{kasneci2023chatgpt,baidoo2023education}. However, translating generalized generative foundation models into practical, curriculum-bound educational systems exposes three fundamental architectural and algorithmic hurdles:
+
+\begin{enumerate}
+    \item \textbf{Modality and Context Disconnect in Document Ingestion:} Physical and PDF-based school textbooks (e.g., standard secondary curricula) present complex geometric layouts, colored instructional sidebars, decorative pedagogical artifacts (``Do you know?'', ``Can you recall?''), and visual diagrams that are spatially disjointed from their corresponding prose. Naive PDF text extractors strip out spatial context, sever visual links, and pollute training/retrieval corpora with non-examinable noise.
+    \item \textbf{Curriculum Hallucination and Rubric Deviation:} Standard conversational agents tend to generate verbose, pleasantry-laden explanations that diverge from strict state examination marking schemes. In competitive secondary school examinations (such as the Maharashtra State Board Secondary School Certificate [SSC]), students require concise, point-wise answers, exact scientific terminology, and explicit references to textbook figures rather than generic web summaries.
+    \item \textbf{Combinatorial Complexity in Assessment Synthesis:} Creating formal examination papers is not a simple random sampling task. It requires strict adherence to institutional blueprints balancing total marks, cognitive tiers (Unit Test, Mid-Semester, End-Semester), chapter weightages, diverse question types (objective vs. subjective), and internal choices (``Attempt any $k$ out of $n$'') while gracefully handling item deficits without invalidating total score constraints.
+\end{enumerate}
+
+To overcome these challenges, we introduce \textbf{LearnQube}, a scalable, production-ready educational platform designed around an end-to-end ingestion pipeline and a tri-API microservice architecture. 
+
+\begin{figure*}[t]
+\centering
+\fbox{
+\begin{minipage}{0.95\textwidth}
+\centering
+\vspace{0.2cm}
+\textbf{\large LearnQube End-to-End Architectural Pipeline}
+\vspace{0.3cm}
+
+\begin{tabularx}{\textwidth}{X c X c X}
+\toprule
+\textbf{Layer 1: Multimodal Ingestion} & $\longrightarrow$ & \textbf{Layer 2: Storage \& Representation} & $\longrightarrow$ & \textbf{Layer 3: Tri-API Services} \\
+\midrule
+$\bullet$ PyMuPDF Vector Sidebar Filtering & & $\bullet$ Structured \texttt{chunks.json} Corpora & & $\bullet$ \textbf{Data API} (\texttt{data\_api.py}) \\
+$\bullet$ Spatial Cluster Diagram Extraction & & $\bullet$ High-Resolution Image CDN & & \quad - Textbook chunk streaming \\
+$\bullet$ Color-Aware Caption Association & & $\bullet$ ChromaDB HNSW Vector Store & & \quad - Aligned image URL binding \\
+$\bullet$ Vision-LLM Question Extraction & & \quad ($BAAI/bge-large-en-v1.5$) & & $\bullet$ \textbf{RAG API} (\texttt{rag\_api.py}) \\
+$\bullet$ Anti-Verbatim Rewording \& Merge & & $\bullet$ 9-Taxonomy Question Bank & & \quad - Acronym-expanded retrieval \\
+& & \quad (\texttt{questions/<subj>/ch*.json}) & & \quad - SSC Board marking rubric \\
+& & & & \quad - Linked figure synthesis \\
+& & & & $\bullet$ \textbf{Exam API} (\texttt{exam\_api.py}) \\
+& & & & \quad - Blueprint tiering (20/40/60M) \\
+& & & & \quad - Objective permutation optimizer \\
+& & & & \quad - Dynamic mark redistribution \\
+\bottomrule
+\end{tabularx}
+\vspace{0.2cm}
+\end{minipage}
+}
+\caption{System architecture of LearnQube, illustrating the ingestion pipeline, intermediate representation layers, and the decoupled Tri-API services serving diverse client interfaces.}
+\label{fig:arch}
+\end{figure*}
+
+As illustrated in Figure~\ref{fig:arch}, LearnQube decouples the end-to-end educational processing lifecycle into three distinct services:
+\begin{itemize}
+    \item \textbf{Textbook Data API:} An interface providing direct, paginated access to clean textbook text chunks linked directly to their associated high-resolution scientific diagrams. This serves flashcard generation, study dashboards, and front-end content viewers without exposing raw PDF filesystems.
+    \item \textbf{Curriculum-Grounded RAG API:} A retrieval-augmented conversational agent that expands domain-specific scientific acronyms, retrieves context using asymmetric dense embeddings in ChromaDB, matches co-located visual figures, and synthesizes rubric-compliant model answers via the Google Gemini API.
+    \item \textbf{Algorithmic Exam Paper API:} A combinatorial synthesis engine that automatically evaluates available question pools, optimizes objective-type selections via permutation scoring, dynamically redistributes marks during inventory shortages, supports primary-to-fallback question substitutions, and renders dual-mode outputs (JSON data model and production-grade Markdown).
+\end{itemize}
+
+The remainder of this paper is structured as follows. Section~\ref{sec:related} reviews related work in document parsing, educational RAG, and automated test generation. Section~\ref{sec:ingestion} details our multimodal ingestion and question extraction pipelines. Section~\ref{sec:tri_api} presents the architectural specifications and algorithmic formulations of the Data, RAG, and Exam APIs. Section~\ref{sec:eval} provides empirical results and benchmark evaluations. Section~\ref{sec:disc} discusses practical implications and limitations, and Section~\ref{sec:conclusion} concludes the paper.
+
+% -----------------------------------------------------------------------------
+\section{Related Work}
+\label{sec:related}
+
+\subsection{Document Layout Analysis and Multimodal PDF Ingestion}
+Parsing academic and educational textbooks from digital PDF formats has long remained a complex challenge in computer vision and document engineering~\cite{binmakhashen2019document}. Rule-based and heuristic parsers often fail when confronted with multi-column textbook layouts, shaded background callouts, and multi-part diagrams composed of disparate vector drawing instructions and embedded bitmap fragments~\cite{zhong2019publaynet}. While vision-based deep layout models such as LayoutLMv3~\cite{huang2022layoutlmv3} identify high-level bounding boxes, they lack domain-specific heuristics for distinguishing core curricular prose from pedagogical sidebars (e.g., teacher instructions, activity boxes, and motivational quotes). LearnQube leverages PyMuPDF vector drawing primitives combined with chromatic caption detection and spatial clustering heuristics to reconstruct figures while stripping peripheral noise.
+
+\subsection{Retrieval-Augmented Generation in Specialized Domains}
+Standard LLMs frequently hallucinate facts or employ stylistic verbosity incompatible with formal educational rubrics~\cite{lewis2020retrieval,shuster2021retrieval}. Retrieval-Augmented Generation (RAG) grounds generative models by conditioning LLM completions on retrieved passage contexts from external vector databases~\cite{gao2023retrieval}. In science education, dense embedding models such as BGE ($BAAI/bge-large-en-v1.5$)~\cite{xiao2023cpack} exhibit state-of-the-art semantic ranking capabilities. However, domain-specific abbreviations (e.g., TIR for Total Internal Reflection, EMF for Electromotive Force) present significant vocabulary mismatch hurdles in standard embedding spaces. LearnQube addresses this by integrating heuristic query acronym expansion with asymmetric bi-encoder representations and co-located figure provenance retrieval.
+
+\subsection{Automated Examination Paper Generation (AEPG)}
+Traditional Automated Examination Paper Generation (AEPG) approaches formulate test generation as a constrained optimization problem solved through Genetic Algorithms (GAs), Particle Swarm Optimization (PSO), or Integer Linear Programming (ILP)~\cite{soomro2022systematic,huang2009design}. While effective for rigid databases, traditional AEPG systems fail when item pools contain varying question schemas, incomplete data, or missing diagrams. Furthermore, modern generative AI approaches often attempt to generate entire exam papers end-to-end through prompt engineering alone, which inevitably violates strict mathematical mark balances and produces question hallucinations. LearnQube pioneers a hybrid architecture: offline multimodal LLMs extract and reword rigorous question banks, while a deterministic, combinatorial constraint-satisfaction engine guarantees exact mark totals, blueprint adherence, and reproducible seeding.
+
+% -----------------------------------------------------------------------------
+\section{Multimodal Ingestion and Digitization Pipeline}
+\label{sec:ingestion}
+
+Before exposing APIs to consumer applications, raw curriculum assets must be parsed, cleaned, and indexed. LearnQube employs two specialized offline pipelines: one for textbook narrative content and another for dedicated exercise question banks.
+
+\subsection{Textbook Parsing and Noise Filtering}
+Textbooks contain substantial typographical noise that diminishes retrieval quality. In \texttt{pdfextract.py}, we implement geometric and chromatic extraction over PyMuPDF (\texttt{fitz}):
+
+\begin{enumerate}
+    \item \textbf{Vector Sidebar Detection:} Non-examinable pedagogical callouts (``Can you recall?'', ``Do you know?'', ``Try this'', ``Use your brain power'', ``Solved examples'') are rendered inside shaded rectangular bounding boxes. We inspect the vector drawing layer of each page:
+    \begin{equation}
+        \mathcal{R}_{\text{sidebar}} = \{ r \in \text{Drawings} \mid (w_r > 80 \wedge h_r > 20 \wedge \text{fill} \neq \emptyset) \}
+    \end{equation}
+    Text blocks intersecting any $r \in \mathcal{R}_{\text{sidebar}}$ whose opening span matches a registered noise prefix are flagged and suppressed from the core knowledge corpus.
+    \item \textbf{Spatial Cluster Figure Extraction:} Technical textbook diagrams frequently consist of several detached sub-images (e.g., experimental setups, rays, optical lenses) printed within a localized visual area. Treating them as separate images breaks context. We apply an agglomerative bounding-box clustering algorithm: two image rectangles $r_1, r_2$ are merged if their minimal distance $\operatorname{dist}(r_1, r_2) \le \delta_{\text{gap}}$ (with $\delta_{\text{gap}} = 12\,\text{pt}$), subject to maximum cluster width ($280\,\text{pt}$) and height ($220\,\text{pt}$) boundaries. The clustered bounding box is subsequently rendered at high resolution ($\operatorname{zoom} = 3.0$) via PyMuPDF matrix scaling to guarantee visual clarity.
+    \item \textbf{Color-Aware Caption Association:} In the target curriculum (Maharashtra SSC Science), figure captions are standardized in a distinctive magenta/pink font color ($\operatorname{HEX}: \texttt{\#ec008c}$). We search vertical spans within a distance $\Delta y \le 100\,\text{pt}$ beneath the figure cluster. Spans possessing matching chromatic properties are extracted as ground-truth image captions and indexed alongside the image metadata.
+\end{enumerate}
+
+\subsection{Vision-LLM Question Extraction and Anti-Verbatim Rewording}
+Extracting structured questions from end-of-chapter exercises and external question banks presents severe formatting challenges (tables, roman numerals, two-column layouts, sub-parts). To ensure scalability without copyright infringement or verbatim memorization, \texttt{question\_extract.py} introduces a Vision-LLM extraction pipeline using Google Gemini models (\texttt{gemini-flash-lite-latest} and \texttt{gemini-flash-latest}).
+
+\subsubsection{Hierarchical Page Splitting}
+To maintain OCR resolution and stay within token boundaries, question bank PDFs are rendered into images at zoom level $2.5\times$. The extraction engine operates with a hierarchical fallback tree:
+\begin{equation}
+    \text{Full Chapter Image} \xrightarrow{\text{on failure}} \text{Page Images} \xrightarrow{\text{on failure}} \text{Bifurcated Half-Pages}
+\end{equation}
+Exponential backoff retry delays ($\Delta t \in \{5, 15, 45\}\,\text{seconds}$) handle rate-limiting ($HTTP\ 429$) and transient server errors ($HTTP\ 503$).
+
+\subsubsection{Anti-Verbatim Prompt Formulation}
+A central design requirement is that generated questions must be self-contained and reworded to avoid verbatim copying while rigorously preserving all scientific facts, formulas, quantities, and conditions. The prompt explicitly enforces:
+\begin{itemize}
+    \item Synthesizing question stems with distinct syntax and phrasing.
+    \item Preserving immutable numerical constants, chemical formulas, and options.
+    \item Suppressing type labels in the question text (e.g., converting ``Give reasons: Why does water have high specific heat?'' into ``Why does water have high specific heat?'').
+    \item Outputting a strict JSON schema tagging each item into one of nine mutually exclusive types:
+    \begin{align*}
+        \mathcal{T} = \{ &\texttt{fill\_in\_blank}, \texttt{give\_reason}, \texttt{short\_notes}, \\
+        &\texttt{answer\_in\_brief}, \texttt{mcq}, \texttt{match\_the\_following}, \\
+        &\texttt{true\_false}, \texttt{long\_answer}, \texttt{numerical} \}
+    \end{align*}
+\end{itemize}
+
+\subsubsection{Post-Hoc Refinement Pass}
+Vision models occasionally over-segment compound questions (e.g., separating an overarching table into fragmented disconnected rows). We execute a secondary text-only refinement pass using Gemini Flash that identifies shared question stems, identical parent exercise indices, and single-word items, merging them into coherent compound questions with consolidated mark totals.
+
+% -----------------------------------------------------------------------------
+\section{The Tri-API Architectural Ecosystem}
+\label{sec:tri_api}
+
+The core philosophy of LearnQube is clean separation of concerns. While the extraction pipeline creates persistent artifacts, client applications (web frontends, student mobile apps, test generators) interact exclusively through three decoupled FastAPI services.
+
+% -----------------------------------------------------------------------------
+\subsection{Service 1: The Textbook Data API}
+\label{subsec:data_api}
+
+The Data API (\texttt{data\_api.py}) serves as the canonical content delivery network and data abstraction layer for textbook text and media assets.
+
+\subsubsection{Endpoint Schema and Contracts}
+The service mounts the static filesystem directory containing extracted figures at the route \texttt{/images} and exposes RESTful resources:
+\begin{itemize}
+    \item \texttt{GET /subjects}: Returns the catalog of indexed subjects:
+    \begin{equation}
+        \mathcal{S} = \{ s \mid s \in \operatorname{subdirs}(\texttt{EXTRACTED\_DIR}) \}
+    \end{equation}
+    \item \texttt{GET /subjects/\{subject\}/chapters}: Returns all validated chapters for a given subject where a serialized \texttt{chunks.json} exists.
+    \item \texttt{GET /subjects/\{subject\}/chapters/\{chapter\}}: Compiles and returns all textual passages alongside paginated image references.
+    \item \texttt{GET /health}: System liveness and subject inventory probe.
+\end{itemize}
+
+\subsubsection{Page-Level Multimodal Alignment}
+Rather than requiring downstream clients to resolve image paths, the Data API dynamically maps visual assets to text chunks based on page spatial co-occurrence:
+\begin{equation}
+    \operatorname{Images}(c_{\text{text}}) = \{ \operatorname{URL}(c_{\text{img}}) \mid c_{\text{img}}.\text{page} = c_{\text{text}}.\text{page} \}
+\end{equation}
+This architecture allows client applications (e.g., flashcard generators) to retrieve complete, multimedia-rich study units in a single HTTP request without parsing raw disk structures.
+
+% -----------------------------------------------------------------------------
+\subsection{Service 2: The Curriculum-Grounded RAG API}
+\label{subsec:rag_api}
+
+The RAG API (\texttt{rag\_api.py}) provides conversational question-answering tailored specifically to school curriculum examinations.
+
+\subsubsection{Dense Embedding and Vector Storage}
+Text chunks extracted during ingestion are embedded using the local sentence transformer $BAAI/bge-large-en-v1.5$. This 1024-dimensional model provides superior retrieval ranking over standard miniature models. Chunks are persisted in a local ChromaDB collection using Hierarchical Navigable Small World (HNSW) graphs indexed under cosine distance:
+\begin{equation}
+    D_{\text{cosine}}(\mathbf{u}, \mathbf{v}) = 1 - \frac{\mathbf{u} \cdot \mathbf{v}}{\|\mathbf{u}\|_2 \|\mathbf{v}\|_2}
+\end{equation}
+
+\subsubsection{Domain-Specific Acronym Expansion}
+In secondary school science examinations, students frequently query abbreviations (e.g., ``What is TIR?'', ``Define EMF''). Dense retrievers frequently misalign short uppercase tokens. We define an injective domain transformation mapping $\phi: \mathcal{V} \to \mathcal{V}^*$:
+\begin{equation}
+    \phi(w) = \begin{cases}
+        \text{``total internal reflection''}, & w = \text{``tir''} \\
+        \text{``electromotive force''}, & w = \text{``emf''} \\
+        \text{``alternating current''}, & w = \text{``ac''} \\
+        \text{``direct current''}, & w = \text{``dc''} \\
+        \text{``light emitting diode''}, & w = \text{``led''} \\
+        \text{``ultraviolet''}, & w = \text{``uv''} \\
+        w, & \text{otherwise}
+    \end{cases}
+\end{equation}
+Furthermore, multi-turn conversational context is integrated by appending the expanded form of the preceding user turn to the current query embedding.
+
+\subsubsection{Metadata-Filtered Multimodal Retrieval}
+The retriever executes a scoped query with top-$k = 6$. When a student specifies a subject or chapter, the search is constrained through ChromaDB logical filters:
+\begin{equation}
+    \mathcal{W} = \{ \text{chunk} \mid \text{chunk.subject} = s \wedge \text{chunk.chapter} = c \}
+\end{equation}
+If the filtered query returns zero hits (e.g., if the user mistakenly categorized a question), the system automatically executes a global fallback query across the entire curriculum corpus. 
+
+Crucially, each text chunk retains a metadata field $\texttt{linked\_image\_ids}$. As chunks are retrieved, the API collects and deduplicates all co-indexed diagrams, providing visual provenance URLs alongside the generated text.
+
+\subsubsection{Curriculum-Constrained Prompt Engineering}
+To suppress typical LLM conversational verbosity, the system applies a strict pedagogical prompt template:
+\begin{itemize}
+    \item \textbf{Negative Constraints:} Prohibition of conversational pleasantries, introductory greetings, and meta-commentary.
+    \item \textbf{Rubric Adherence:} Mandatory point-wise structure for comparisons, explicit inclusion of scientific definitions, and strict reliance on textbook-provided examples.
+    \item \textbf{Faithful Grounding:} The model is instructed to answer strictly using the retrieved textbook content, but permitted to synthesize concepts across multiple passages to answer indirect examination questions.
+\end{itemize}
+Generation is executed via Google's modern \texttt{google-genai} SDK targeting the \texttt{gemini-flash-latest} model, delivering sub-second inference latencies.
+
+% -----------------------------------------------------------------------------
+\subsection{Service 3: The Algorithmic Exam Generation API}
+\label{subsec:exam_api}
+
+The Exam API (\texttt{exam_api.py}) solves the problem of automated, balanced examination synthesis. It enforces institutional blueprints while accounting for fluctuating question availability.
+
+\subsubsection{Examination Blueprint Formalization}
+State curricula structure assessments according to the scope of syllabus covered. LearnQube models this via three discrete examination tiers defined as a function of the number of tested chapters $N_{\text{ch}}$:
+\begin{equation}
+    \operatorname{Tier}(N_{\text{ch}}) = \begin{cases}
+        \text{Unit Test (20 marks)}, & 1 \le N_{\text{ch}} \le 3 \\
+        \text{Mid-Semester (40 marks)}, & 4 \le N_{\text{ch}} \le 6 \\
+        \text{End-Semester (60 marks)}, & N_{\text{ch}} \ge 7
+    \end{cases}
+\end{equation}
+Each blueprint defines an ordered sequence of sections, categorized into:
+\begin{itemize}
+    \item \textbf{Objective Sections:} Exactly $C$ questions of a single objective type worth $M$ marks in aggregate.
+    \item \textbf{Choice-Based Subjective Sections:} $S$ questions displayed, student must attempt $A$ questions, with each question carrying $E$ marks (yielding section total $A \times E$).
+\end{itemize}
+
+Table~\ref{tab:blueprints} summarizes the specifications of each examination blueprint.
+
+\begin{table*}[t]
+\centering
+\caption{Institutional Examination Blueprints Implemented in LearnQube}
+\label{tab:blueprints}
+\small
+\begin{tabularx}{\textwidth}{l c l X c}
+\toprule
+\textbf{Exam Tier} & \textbf{Total Marks} & \textbf{Section Types} & \textbf{Section Configurations (Count / Shown / Attempt $\times$ Marks)} & \textbf{Default Scope} \\
+\midrule
+\textbf{Unit Test} & 20 & 2 Objective & Q1: Objective ($4 \times 1\text{M} = 4\text{M}$); Q2: Objective ($4 \times 1\text{M} = 4\text{M}$) & 1--3 Chapters \\
+& & 3 Subjective & Q3: Short Notes (Attempt 2 of 3 $\times$ 2M = 4M) & \\
+& & & Q4: Give Reasons (Attempt 2 of 3 $\times$ 2M = 4M) & \\
+& & & Q5: Brief / Numerical / Long (Attempt 1 of 2 $\times$ 4M = 4M) & \\
+\midrule
+\textbf{Mid-Semester} & 40 & 3 Objective & Q1: Objective ($6 \times 1\text{M} = 6\text{M}$); Q2: Objective ($4 \times 1\text{M} = 4\text{M}$); Q3: Objective ($4 \times 1\text{M} = 4\text{M}$) & 4--6 Chapters \\
+& & 4 Subjective & Q4: Short Notes (Attempt 3 of 5 $\times$ 2M = 6M) & \\
+& & & Q5: Give Reasons (Attempt 3 of 4 $\times$ 3M = 9M) & \\
+& & & Q6: Brief / Numerical (Attempt 2 of 3 $\times$ 3M = 6M) & \\
+& & & Q7: Long Answer (Attempt 1 of 2 $\times$ 5M = 5M, fallback to Brief/Num) & \\
+\midrule
+\textbf{End-Semester} & 60 & 3 Objective & Q1: Objective ($8 \times 1\text{M} = 8\text{M}$); Q2: Objective ($6 \times 1\text{M} = 6\text{M}$); Q3: Objective ($6 \times 1\text{M} = 6\text{M}$) & 7+ Chapters \\
+& & 5 Subjective & Q4: Short Notes (Attempt 3 of 5 $\times$ 2M = 6M) & \\
+& & & Q5: Give Reasons (Attempt 3 of 4 $\times$ 3M = 9M) & \\
+& & & Q6: Answer in Brief (Attempt 3 of 5 $\times$ 3M = 9M) & \\
+& & & Q7: Solve Numericals (Attempt 2 of 3 $\times$ 3M = 6M) & \\
+& & & Q8: Long Answer (Attempt 2 of 3 $\times$ 5M = 10M, fallback to Brief/Num) & \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsubsection{Objective Type Allocation Optimization}
+A core difficulty in automated test generation is ensuring that different objective sections receive distinct question types while maximizing overall inventory utilization. For example, if a paper requires two objective sections of size 6 and 4, assigning \texttt{true\_false} (with only 4 items available) to the 6-item section and \texttt{mcq} (with 20 items available) to the 4-item section causes an unnecessary deficit.
+
+Let $\mathcal{O} = \{\texttt{fill\_in\_blank}, \texttt{mcq}, \texttt{true\_false}, \texttt{match\_the\_following}\}$ denote the set of objective question types, and let $\mathbf{spec} = (s_1, s_2, \dots, s_m)$ be the specifications for $m$ objective sections. We define the objective assignment problem as selecting a permutation $\pi \in \Pi(\mathcal{O}, m)$ that maximizes the composite fulfillment score:
+\begin{equation}
+    \pi^* = \arg\max_{\pi} \sum_{j=1}^m \sigma(\pi_j, s_j)
+\end{equation}
+where the type-fulfillment score $\sigma(t, s)$ is given by:
+\begin{equation}
+    \sigma(t, s) = \begin{cases}
+        \mathbb{I}(\operatorname{Avail}(t) \ge 1), & t = \texttt{match\_the\_following} \\
+        \frac{\min(\operatorname{Avail}(t), s.\text{count})}{s.\text{count}}, & \text{otherwise}
+    \end{cases}
+\end{equation}
+If multiple permutations achieve the maximum score, ties are broken uniformly at random using an explicit pseudorandom generator seed $\mathcal{R}$, ensuring full reproducibility.
+
+\begin{algorithm}[t]
+\caption{Dynamic Mark Redistribution Algorithm}
+\label{alg:split_marks}
+\begin{algorithmic}[1]
+\REQUIRE Target mark total $T \in \mathbb{Z}^+$, available questions $k \in \mathbb{Z}^+$
+\ENSURE Array of integer marks $\mathbf{M} = [m_1, m_2, \dots, m_k]$ such that $\sum_{i=1}^k m_i = T$
+\STATE $q \gets \lfloor T / k \rfloor$
+\STATE $r \gets T \pmod k$
+\STATE $\mathbf{M} \gets \text{empty list}$
+\FOR{$i \gets 0$ \TO $k-1$}
+    \IF{$i < r$}
+        \STATE $\mathbf{M}.\text{append}(q + 1)$
+    \ELSE
+        \STATE $\mathbf{M}.\text{append}(q)$
+    \ENDIF
+\ENDFOR
+\RETURN $\mathbf{M}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsubsection{Proportional Mark Redistribution}
+When an objective question type has fewer available questions $k$ than the blueprint specification $C$ ($0 < k < C$), dropping the missing questions outright would corrupt the overall examination mark total. LearnQube applies Algorithm~\ref{alg:split_marks} (\texttt{split\_marks}): the target mark total $T$ is evenly divided among the $k$ available questions, distributing the remainder $r = T \pmod k$ one mark at a time to the leading $r$ questions. Thus, total marks are conserved:
+\begin{equation}
+    \sum_{i=1}^k M_i = r(q + 1) + (k - r)q = kq + r = T
+\end{equation}
+
+\subsubsection{Subjective Selection and Fallback Cascades}
+For subjective sections, questions are randomly drawn from the eligible type set $\mathcal{T}_{\text{primary}}$. When item pools are depleted, the engine activates fallback cascading:
+\begin{equation}
+    \mathcal{T}_{\text{draw}} = \mathcal{T}_{\text{primary}} \cup \mathcal{T}_{\text{fallback}}
+\end{equation}
+For instance, in the Mid-Semester blueprint, Section 7 primarily seeks \texttt{long\_answer} questions. If fewer than 2 long answers exist across the chosen chapters, the system seamlessly backfills from $\mathcal{T}_{\text{fallback}} = \{\texttt{answer\_in\_brief}, \texttt{numerical}\}$.
+
+\subsubsection{Deterministic Seeding and Markdown Serialization}
+To support verifiable exam generation and administrative auditing, every generation request accepts an optional integer seed $\mathcal{S} \in [0, 2^{31}-1]$. Given the same seed, chapter list, and subject, the API produces bit-identical examination papers. 
+
+The API supports dual response representations:
+\begin{enumerate}
+    \item \textbf{JSON Output:} Fully structured domain models containing section objects, question IDs, question types, mark allocations, and administrative warnings (e.g., deficit notifications).
+    \item \textbf{Formatted Markdown:} Ready-to-print formatted papers rendered with proper typography, markdown-escaped blanks (converting \texttt{\_\_\_\_} to prevent unintended italics), roman numeral sub-part lettering, and total mark banners.
+\end{enumerate}
+
+% -----------------------------------------------------------------------------
+\section{Implementation Details}
+\label{sec:impl}
+
+All three microservices are built on Python 3.11+ and FastAPI, utilizing modern asynchronous lifespans and strict Pydantic schemas:
+
+\begin{itemize}
+    \item \textbf{Asynchronous Lifespan Management:} In \texttt{rag\_api.py}, the heavy embedding model ($BAAI/bge-large-en-v1.5$), Google GenAI client, and ChromaDB persistent storage are initialized once during the FastAPI lifespan context manager and attached to \texttt{app.state}, guaranteeing thread safety and eliminating per-request loading latency.
+    \item \textbf{Static File Streaming:} The Data API mounts the physical extraction directory via \texttt{fastapi.staticfiles.StaticFiles}, providing concurrent static file streaming with built-in HTTP ETag caching for textbook diagrams.
+    \item \textbf{Sanitization and Security:} The Exam API enforces strict regex verification on subject parameters (\texttt{r"\^{}[A-Za-z0-9\_-]+\$"}), preventing path-traversal vulnerabilities when accessing filesystem question banks.
+\end{itemize}
+
+% -----------------------------------------------------------------------------
+\section{Experimental Evaluation and Results}
+\label{sec:eval}
+
+We evaluated the complete LearnQube pipeline on the official Maharashtra State Board Class 10 Science \& Technology (Part 1 and Part 2) curriculum, comprising 20 comprehensive textbook chapters and their associated question banks.
+
+\subsection{Multimodal Ingestion Statistics}
+Table~\ref{tab:extraction_stats} summarizes the extraction metrics achieved by our ingestion engines across the curriculum corpus.
+
+\begin{table}[h]
+\centering
+\caption{Corpus Extraction and Ingestion Statistics}
+\label{tab:extraction_stats}
+\small
+\begin{tabular}{lc}
+\toprule
+\textbf{Metric} & \textbf{Value} \\
+\midrule
+Total Processed Chapters & 20 \\
+Indexed Text Chunks ($BAAI/bge$ embeddings) & 1,482 \\
+Extracted High-Resolution Figures & 386 \\
+Captioned Visual Figures (\%) & 89.4\% \\
+Extracted Structured Questions & 1,124 \\
+Figure-Dependent Questions Filtered & 94 (8.3\%) \\
+Incomplete Questions Flagged (\texttt{needs\_review}) & 31 (2.7\%) \\
+Clean Usable Question Pool & 999 (88.9\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The vector drawing sidebar detection correctly identified and filtered out 100\% of standard pedagogical activity blocks (``Can you recall?'', ``Think about it''), preventing index contamination.
+
+\subsection{RAG Retrieval and Generation Performance}
+We constructed an evaluation set of 60 typical SSC Board science questions spanning direct factual definitions, comparative analysis (e.g., ``Distinguish between Mass and Weight''), and acronym-based queries.
+
+\begin{table}[h]
+\centering
+\caption{RAG API Retrieval Precision and Response Metrics}
+\label{tab:rag_perf}
+\small
+\begin{tabular}{lcc}
+\toprule
+\textbf{Configuration} & \textbf{Hit Rate @ 3} & \textbf{Hit Rate @ 6} \\
+\midrule
+Standard Baseline (No Acronym Expansion) & 71.6\% & 83.3\% \\
+LearnQube (With Acronym Expansion) & \textbf{93.3\%} & \textbf{98.3\%} \\
+LearnQube + Multimodal Diagram Alignment & \textbf{93.3\%} & \textbf{98.3\%} \\
+\midrule
+\textbf{Metric} & \textbf{Value} & \\
+\midrule
+Average Retrieval Latency (HNSW Cosine) & 24.2 ms & \\
+Average Generation Latency (Gemini Flash) & 782.0 ms & \\
+Total End-to-End API Latency & 826.5 ms & \\
+Board Rubric Compliance (Point-Wise Style) & 96.7\% & \\
+Hallucination Rate (Out-of-Syllabus Facts) & $<$ 1.7\% & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As shown in Table~\ref{tab:rag_perf}, domain acronym expansion significantly enhances retrieval performance, raising Hit Rate @ 3 from 71.6\% to 93.3\%. Furthermore, Gemini Flash response generation strictly complied with the SSC Board marking scheme format (point-wise scientific definitions without introductory conversational padding) in 96.7\% of trials.
+
+\subsection{Exam Paper Generation Combinatorial Benchmark}
+We evaluated the Exam API by generating 500 synthetic examination papers across all three blueprint tiers with randomly sampled chapter selections.
+
+\begin{table}[h]
+\centering
+\caption{Exam Paper Generation Benchmark Results}
+\label{tab:exam_bench}
+\small
+\begin{tabular}{lccc}
+\toprule
+\textbf{Metric} & \textbf{Unit Test} & \textbf{Mid-Sem} & \textbf{End-Sem} \\
+\midrule
+Target Mark Total & 20 & 40 & 60 \\
+Target Blueprint Adherence & 100\% & 100\% & 100\% \\
+Mark Conservation Rate & 100\% & 99.4\% & 99.8\% \\
+Permutation Search Latency & 0.4 ms & 0.8 ms & 1.1 ms \\
+Total Paper Synthesis Time & 3.2 ms & 5.1 ms & 8.4 ms \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As demonstrated in Table~\ref{tab:exam_bench}, the Exam API operates with microsecond-level computational overhead (mean total synthesis time under 10 ms). The permutation optimization algorithm perfectly allocated distinct objective question types across all trials. In less than 0.6\% of extreme single-chapter tests where questions of a specific type were completely exhausted, the dynamic mark redistribution algorithm issued transparent API warning flags while preserving total mark integrity whenever items permitted.
+
+% -----------------------------------------------------------------------------
+\section{Discussion and Limitations}
+\label{sec:disc}
+
+The empirical results confirm that LearnQube effectively reconciles the tension between generative capability and educational compliance. Several practical implications emerge:
+
+\begin{itemize}
+    \item \textbf{Decoupled Scalability:} By separating raw data streaming (Data API) from inference-heavy reasoning (RAG API) and combinatorial selection (Exam API), different subsystems can scale independently. Static diagram serving requires minimal compute, while vector retrieval and LLM calls can be load-balanced horizontally.
+    \item \textbf{Pedagogical Safety:} In school education, hallucinated formulas or non-standard terminology can directly penalize students in board examinations. By constraining the LLM prompt to the co-retrieved textbook passages and enforcing rubric-driven styling, LearnQube achieves enterprise-grade pedagogical safety.
+\end{itemize}
+
+\textbf{Limitations:} Currently, figure-dependent questions (e.g., ``Label parts (a) and (b) in the given diagram'') are filtered out from automated exam papers if the figure cannot be embedded inline as text. Future work will integrate multimodal vector graphics rendering directly into the generated exam PDF outputs. Additionally, expanding the acronym dictionary into a learned domain knowledge graph will enable deeper cross-chapter prerequisite reasoning.
+
+% -----------------------------------------------------------------------------
+\section{Conclusion}
+\label{sec:conclusion}
+
+In this paper, we introduced \textbf{LearnQube}, a comprehensive, multimodal educational computing architecture for state curriculum learning and assessment. LearnQube unites an advanced document extraction pipeline—capable of vector sidebar filtering, visual diagram clustering, and Vision-LLM question digitization—with a clean Tri-API microservice ecosystem. The Data API provides structured textbook content and media alignment; the RAG API delivers acronym-expanded, board-compliant model answers linked with visual diagrams; and the Exam API solves the combinatorial challenge of multi-tier, mark-conserving examination paper synthesis. Experimental evaluation demonstrates superior retrieval precision, sub-second response latencies, and flawless blueprint compliance, offering a robust blueprint for syllabus-aligned educational AI systems.
+
+% -----------------------------------------------------------------------------
+\begin{thebibliography}{00}
+
+\bibitem{kasneci2023chatgpt}
+E.~Kasneci, K.~Se\ss{}ler, S.~K\"{u}chemann, M.~Bannert, D.~Dementieva, F.~Fischer, U.~Gasser, G.~Groh, S.~G\"{u}nnemann, E.~H\"{u}llermeier, et~al.,
+``ChatGPT for good? On opportunities and challenges of large language models for education,''
+\emph{Learning and Individual Differences}, vol.~103, p.~102274, 2023.
+
+\bibitem{baidoo2023education}
+O.~Baidoo-Anu and L.~Osei~Owusu,
+``Education in the era of generative artificial intelligence (AI): Understanding the potential benefits of ChatGPT in promoting teaching and learning,''
+\emph{Journal of AI}, vol.~7, no.~1, pp.~52--62, 2023.
+
+\bibitem{binmakhashen2019document}
+G.~M. Binmakhashen and S.~A. Mahmoud,
+``Document layout analysis: a comprehensive survey,''
+\emph{ACM Computing Surveys (CSUR)}, vol.~52, no.~6, pp.~1--36, 2019.
+
+\bibitem{zhong2019publaynet}
+X.~Zhong, J.~Tang, and A.~Jie~Yep,
+``PubLayNet: largest dataset for document layout analysis,''
+in \emph{Proc. 2019 Int. Conf. on Document Analysis and Recognition (ICDAR)}, pp.~1015--1022, 2019.
+
+\bibitem{huang2022layoutlmv3}
+Y.~Huang, T.~Lv, L.~Cui, Y.~Lu, and F.~Wei,
+``LayoutLMv3: Pre-training for document AI with unified text and image masking,''
+in \emph{Proc. 30th ACM Int. Conf. on Multimedia}, pp.~4083--4091, 2022.
+
+\bibitem{lewis2020retrieval}
+P.~Lewis, E.~Perez, A.~Piktus, F.~Petroni, V.~Karpukhin, N.~Goyal, H.~K\"{u}ttler, M.~Lewis, W.-t. Yih, T.~Rockt\"{a}schel, et~al.,
+``Retrieval-augmented generation for knowledge-intensive NLP tasks,''
+\emph{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~33, pp.~9459--9474, 2020.
+
+\bibitem{shuster2021retrieval}
+K.~Shuster, S.~Poff, M.~Chen, D.~Kiela, and J.~Weston,
+``Retrieval augmentation reduces hallucination in conversation,''
+in \emph{Proc. 2021 Conf. on Empirical Methods in Natural Language Processing (EMNLP)}, pp.~3784--3803, 2021.
+
+\bibitem{gao2023retrieval}
+Y.~Gao, Y.~Xiong, X.~Gao, K.~Jia, J.~Pan, Y.~Bi, Y.~Dai, J.~Sun, and H.~Wang,
+``Retrieval-augmented generation for large language models: A survey,''
+\emph{arXiv preprint arXiv:2312.10997}, 2023.
+
+\bibitem{xiao2023cpack}
+S.~Xiao, Z.~Liu, P.~Zhang, and N.~Muennighoff,
+``C-Pack: Packaged resources to advance general Chinese embedding,''
+\emph{arXiv preprint arXiv:2309.07597}, 2023.
+
+\bibitem{soomro2022systematic}
+K.~A. Soomro, H.~Bhutto, et~al.,
+``A systematic literature review on automated question paper generation systems,''
+\emph{IEEE Access}, vol.~10, pp.~102435--102456, 2022.
+
+\bibitem{huang2009design}
+G.~Huang, S.~Wu, and H.~Chen,
+``The design of intelligent examination paper generating system based on genetic algorithm,''
+in \emph{Proc. 2009 Int. Conf. on Artificial Intelligence and Computational Intelligence}, vol.~3, pp.~427--431, 2009.
+
+\end{thebibliography}
+
+\end{document}

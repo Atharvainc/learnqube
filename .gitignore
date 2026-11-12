@@ -4,3 +4,5 @@ chroma_db/
 txtbk/
 __pycache__/
 extracted_images/
+question_bank/
+questions/
