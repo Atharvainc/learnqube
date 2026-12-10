@@ -20,7 +20,7 @@ Because `.gitignore` excludes `.venv`, `.env`, `*.zip`, and all data folders (`t
 
 ### Download Links
 - **GitHub Repository:** `https://github.com/Atharvainc/learnqube.git`
-- **Pre-Built Data Zip (`learnqube-science1-data.zip`):** `https://drive.google.com/drive/folders/1FnjnZfd_Hvzuk00qLHsahvkeh1APQMTP?usp=sharing`  
+- **Pre-Built Data Zip (`learnqube-science1-data.zip`):** `https://drive.google.com/drive/folders/1mGZykWbml0vr19g4EtogL-8WqtYd_mFW?usp=sharing`  
   *(Contains `extracted_images/`, `chroma_db/`, and `questions/` for `science1` Chapters 1–10.)*
 
 ### Quick Start for Teammates
